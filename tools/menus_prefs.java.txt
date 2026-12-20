@@ -1,0 +1,421 @@
+    // ---------- Menu dropdown klasik ----------
+    static class MItem {
+        String label, shortcut; boolean checked, sep; Runnable action;
+        MItem(String l, String sc, boolean ck, Runnable a){
+            label = l; shortcut = sc; checked = ck; action = a;
+        }
+        static MItem sep(){ MItem m = new MItem(null,null,false,null); m.sep = true; return m; }
+    }
+    void showDropdown(View anchor, ArrayList<MItem> items){
+        Theme t = th();
+        LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(bgd(t.menuBg, t.border));
+        box.setPadding(dp(2),dp(2),dp(2),dp(2));
+        final PopupWindow pop = new PopupWindow(box, dp(292),
+            ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        pop.setElevation(dp(6));
+        for(final MItem it : items){
+            if(it.sep){
+                View line = new View(this); line.setBackgroundColor(t.border);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
+                lp.setMargins(dp(8),dp(4),dp(8),dp(4)); box.addView(line, lp);
+                continue;
+            }
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(4),dp(7),dp(10),dp(7));
+            TextView ck = mkLabel(it.checked ? "✓" : "", 13, t.fg, false);
+            ck.setGravity(Gravity.CENTER); ck.setMinWidth(dp(26));
+            row.addView(ck);
+            TextView lb = mkLabel(it.label, 14, t.fg, false); lb.setSingleLine(true);
+            row.addView(lb, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            if(it.shortcut != null){
+                TextView sc = mkLabel(it.shortcut, 12, t.dim, false);
+                row.addView(sc);
+            }
+            row.setOnClickListener(v -> { pop.dismiss(); if(it.action != null) it.action.run(); });
+            box.addView(row);
+        }
+        pop.showAsDropDown(anchor, 0, 0);
+    }
+    ArrayList<MItem> menuItemsFor(int mi){
+        switch(mi){
+            case 0: return fileMenuItems();
+            case 1: return editMenuItems();
+            case 2: return searchMenuItems();
+            case 3: return viewMenuItems();
+            case 4: return languageMenuItems();
+            case 5: return settingsMenuItems();
+            default: {
+                ArrayList<MItem> a = new ArrayList<MItem>();
+                a.add(new MItem(L("Tentang CoconPad","About CoconPad"), null, false, () -> about()));
+                return a;
+            }
+        }
+    }
+    ArrayList<MItem> fileMenuItems(){
+        ArrayList<MItem> a = new ArrayList<MItem>();
+        a.add(new MItem(L("Baru","New"), "Ctrl+N", false, () -> newTab()));
+        a.add(new MItem(L("Buka...","Open..."), "Ctrl+O", false, () -> openPicker()));
+        a.add(new MItem(L("File Terakhir","Recent Files"), ">", false, () -> showRecents()));
+        a.add(MItem.sep());
+        a.add(new MItem(L("Simpan","Save"), "Ctrl+S", false, () -> save(false)));
+        a.add(new MItem(L("Simpan Sebagai...","Save As..."), "Ctrl+Alt+S", false, () -> save(true)));
+        a.add(new MItem(L("Simpan Semua","Save All"), "Ctrl+Shift+S", false, () -> saveAll()));
+        a.add(MItem.sep());
+        a.add(new MItem(L("Tutup Tab","Close Tab"), "Ctrl+W", false, () -> closeTab(cur)));
+        a.add(new MItem(L("Tutup Semua Tab","Close All Tabs"), null, false, () -> closeAllTabs()));
+        a.add(MItem.sep());
+        a.add(new MItem(L("Autosave Sesi","Session Autosave"), null, autosaveSession,
+            () -> { autosaveSession = !autosaveSession; applySettings(); }));
+        a.add(new MItem(L("Keluar","Exit"), "Alt+F4", false,
+            () -> { saveSessionNow(); finish(); }));
+        return a;
+    }
+    ArrayList<MItem> editMenuItems(){
+        ArrayList<MItem> a = new ArrayList<MItem>();
+        a.add(new MItem("Undo", "Ctrl+Z", false, () -> undo()));
+        a.add(new MItem("Redo", "Ctrl+Y", false, () -> redo()));
+        a.add(MItem.sep());
+        a.add(new MItem(L("Potong","Cut"), "Ctrl+X", false, () -> clipCut()));
+        a.add(new MItem(L("Salin","Copy"), "Ctrl+C", false, () -> clipCopy()));
+        a.add(new MItem(L("Tempel","Paste"), "Ctrl+V", false, () -> clipPaste()));
+        a.add(MItem.sep());
+        a.add(new MItem(L("Pilih Semua","Select All"), "Ctrl+A", false,
+            () -> { editor.requestFocus(); editor.selectAll(); }));
+        a.add(new MItem(L("Ke Baris...","Go to Line..."), "Ctrl+G", false, () -> gotoLine()));
+        a.add(new MItem(L("Bagikan Teks","Share Text"), null, false, () -> shareText()));
+        return a;
+    }
+    ArrayList<MItem> searchMenuItems(){
+        ArrayList<MItem> a = new ArrayList<MItem>();
+        a.add(new MItem(L("Cari...","Find..."), "Ctrl+F", false, () -> toggleFind()));
+        a.add(new MItem(L("Ganti...","Replace..."), "Ctrl+H", false, () -> toggleFind()));
+        a.add(new MItem(L("Cari Berikutnya","Find Next"), "F3", false,
+            () -> { if(findBar.getVisibility()!=View.VISIBLE) toggleFind(); else findStep(1); }));
+        return a;
+    }
+    ArrayList<MItem> viewMenuItems(){
+        ArrayList<MItem> a = new ArrayList<MItem>();
+        a.add(new MItem("Zoom In", "Ctrl++", false,
+            () -> { fontSize = Math.min(32f, fontSize+1f); applySettings(); }));
+        a.add(new MItem("Zoom Out", "Ctrl+-", false,
+            () -> { fontSize = Math.max(9f, fontSize-1f); applySettings(); }));
+        a.add(MItem.sep());
+        a.add(new MItem("Word Wrap", null, wrap,
+            () -> { wrap = !wrap; applySettings(); }));
+        a.add(new MItem(L("Nomor Baris","Line Numbers"), null, showLineNumbers,
+            () -> { showLineNumbers = !showLineNumbers; applySettings(); }));
+        a.add(new MItem(L("Tampilkan Spasi/Tab","Show Whitespace"), null, showWhitespace,
+            () -> { showWhitespace = !showWhitespace; applySettings(); }));
+        a.add(MItem.sep());
+        a.add(new MItem(L("Tema: ","Theme: ") + th().name, ">", false, () -> pickTheme()));
+        return a;
+    }
+    ArrayList<MItem> languageMenuItems(){
+        ArrayList<MItem> a = new ArrayList<MItem>();
+        for(final String lang : LANGS){
+            a.add(new MItem(lang, null, doc().lang.equals(lang),
+                () -> { doc().lang = lang; updateStatus(); scheduleHighlight();
+                        scheduleSessionSave(); }));
+        }
+        return a;
+    }
+    ArrayList<MItem> settingsMenuItems(){
+        ArrayList<MItem> a = new ArrayList<MItem>();
+        a.add(new MItem("Preferences...", null, false, () -> showPreferences("Umum")));
+        a.add(MItem.sep());
+        a.add(new MItem(L("Tema: ","Theme: ") + th().name, ">", false, () -> pickTheme()));
+        a.add(new MItem(L("Tentang CoconPad","About CoconPad"), null, false, () -> about()));
+        return a;
+    }
+
+    // ---------- Preferences ala Notepad++ PC ----------
+    void showPreferences(String cat){
+        prefsCat = cat; prefsOpen = true;
+        if(prefsOverlay != null) rootFrame.removeView(prefsOverlay);
+        Theme t = th();
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackgroundColor(t.chrome);
+        // header
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setBackgroundColor(t.chrome2);
+        head.setPadding(dp(12),dp(8),dp(6),dp(8));
+        TextView ht = mkLabel("Preferences", 16, t.fg, true);
+        head.addView(ht, new LinearLayout.LayoutParams(0,
+            ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView x = mkLabel("✕", 16, t.fg, false);
+        x.setGravity(Gravity.CENTER); x.setMinWidth(dp(40)); x.setMinHeight(dp(36));
+        x.setOnClickListener(v -> closePreferences());
+        head.addView(x);
+        panel.addView(head);
+        View hline = new View(this); hline.setBackgroundColor(t.border);
+        panel.addView(hline, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
+
+        final String[] cats = {"Umum","Editor","Tab","Backup",
+            L("Bahasa & Encoding","Language & Encoding"),L("Tampilan","Appearance")};
+        final String[] catKeys = {"Umum","Editor","Tab","Backup","Bahasa","Tampilan"};
+        boolean landscape = getResources().getConfiguration().orientation
+            == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(landscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        // kategori
+        LinearLayout catBox = new LinearLayout(this);
+        catBox.setOrientation(landscape ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        catBox.setBackgroundColor(t.chrome2);
+        for(int i=0;i<cats.length;i++){
+            final String key = catKeys[i];
+            TextView c = mkLabel(cats[i], 13, key.equals(prefsCat) ? t.fg : t.dim,
+                key.equals(prefsCat));
+            c.setPadding(dp(12),dp(10),dp(12),dp(10)); c.setSingleLine(true);
+            c.setBackgroundColor(key.equals(prefsCat) ? t.chrome : Color.TRANSPARENT);
+            c.setOnClickListener(v -> showPreferences(key));
+            catBox.addView(c);
+        }
+        if(landscape){
+            body.addView(catBox, new LinearLayout.LayoutParams(dp(170),
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        } else {
+            HorizontalScrollView csv = new HorizontalScrollView(this);
+            csv.setHorizontalScrollBarEnabled(false);
+            csv.addView(catBox);
+            body.addView(csv, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        // isi
+        ScrollView sv = new ScrollView(this);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(12),dp(10),dp(12),dp(16));
+        buildPrefsContent(content, prefsCat);
+        sv.addView(content);
+        body.addView(sv, new LinearLayout.LayoutParams(
+            landscape ? 0 : ViewGroup.LayoutParams.MATCH_PARENT,
+            landscape ? ViewGroup.LayoutParams.MATCH_PARENT : 0, 1f));
+        panel.addView(body, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        // footer
+        LinearLayout foot = new LinearLayout(this);
+        foot.setOrientation(LinearLayout.HORIZONTAL);
+        foot.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        foot.setBackgroundColor(t.chrome2);
+        foot.setPadding(dp(10),dp(8),dp(10),dp(8));
+        foot.addView(mkBtn(L("Tutup","Close"), v -> closePreferences()));
+        panel.addView(foot);
+        prefsOverlay = panel;
+        rootFrame.addView(panel, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+    void closePreferences(){
+        prefsOpen = false;
+        if(prefsOverlay != null){ rootFrame.removeView(prefsOverlay); prefsOverlay = null; }
+        applySettings();
+    }
+    LinearLayout groupBox(LinearLayout parent, String title){
+        Theme t = th();
+        TextView gt = mkLabel(title, 13, t.fg, true);
+        gt.setPadding(0,dp(10),0,dp(4));
+        parent.addView(gt);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(bgd(t.chrome, t.border));
+        box.setPadding(dp(10),dp(6),dp(10),dp(6));
+        parent.addView(box, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return box;
+    }
+    void prefCheck(LinearLayout parent, String label, boolean val,
+            final Consumer<Boolean> setter){
+        Theme t = th();
+        CheckBox cb = new CheckBox(this);
+        cb.setText(label); cb.setTextSize(14); cb.setTextColor(t.fg);
+        cb.setChecked(val);
+        cb.setButtonTintList(ColorStateList.valueOf(
+            themeIdx == 1 ? 0xFF2E7D32 : 0xFF6A9955));
+        cb.setPadding(0,dp(4),0,dp(4));
+        cb.setOnCheckedChangeListener((b, checked) -> {
+            setter.accept(checked); applySettings();
+        });
+        parent.addView(cb);
+    }
+    void prefRadio(LinearLayout parent, String label, String[] options, int selected,
+            final Consumer<Integer> setter){
+        Theme t = th();
+        if(label != null){
+            TextView lb = mkLabel(label, 14, t.fg, false);
+            lb.setPadding(0,dp(6),0,dp(2)); parent.addView(lb);
+        }
+        RadioGroup rg = new RadioGroup(this);
+        rg.setOrientation(LinearLayout.VERTICAL);
+        for(int i=0;i<options.length;i++){
+            RadioButton rb = new RadioButton(this);
+            rb.setText(options[i]); rb.setTextSize(14); rb.setTextColor(t.fg);
+            rb.setId(i + 1); rb.setChecked(i == selected);
+            rb.setButtonTintList(ColorStateList.valueOf(
+                themeIdx == 1 ? 0xFF2E7D32 : 0xFF6A9955));
+            rg.addView(rb);
+        }
+        rg.setOnCheckedChangeListener((g, id) -> {
+            if(id > 0){ setter.accept(id - 1); applySettings(); }
+        });
+        parent.addView(rg);
+    }
+    void prefStepper(LinearLayout parent, String label, String value,
+            final Runnable minus, final Runnable plus){
+        Theme t = th();
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0,dp(4),0,dp(4));
+        TextView lb = mkLabel(label, 14, t.fg, false);
+        row.addView(lb, new LinearLayout.LayoutParams(0,
+            ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(mkBtn("−", v -> { minus.run(); applySettings();
+            showPreferences(prefsCat); }));
+        TextView val = mkLabel(value, 14, t.fg, true);
+        val.setGravity(Gravity.CENTER); val.setMinWidth(dp(56));
+        row.addView(val);
+        row.addView(mkBtn("+", v -> { plus.run(); applySettings();
+            showPreferences(prefsCat); }));
+        parent.addView(row);
+    }
+    void buildPrefsContent(LinearLayout content, String cat){
+        Theme t = th();
+        TextView title = mkLabel(cat.equals("Bahasa")
+            ? L("Bahasa & Encoding","Language & Encoding")
+            : cat.equals("Tampilan") ? L("Tampilan","Appearance") : cat,
+            17, t.fg, true);
+        content.addView(title);
+        if(cat.equals("Umum")){
+            LinearLayout g1 = groupBox(content, L("Bahasa Antarmuka","Interface Language"));
+            prefRadio(g1, null, new String[]{"Bahasa Indonesia","English"}, uiLang,
+                v -> { uiLang = v; saveSettings(); rebuildUiPreserving(); });
+            LinearLayout g2 = groupBox(content, L("Saat Dibuka","On Startup"));
+            prefCheck(g2, L("Ingat sesi terakhir (semua tab dipulihkan)",
+                "Remember last session (restore all tabs)"), rememberSession,
+                v -> rememberSession = v);
+            prefCheck(g2, L("Buka file terakhir jika tidak ada sesi",
+                "Open most recent file if no session"), openLastFile,
+                v -> openLastFile = v);
+            LinearLayout g3 = groupBox(content, L("Konfirmasi","Confirmation"));
+            prefCheck(g3, L("Konfirmasi saat menutup tab belum disimpan",
+                "Confirm closing unsaved tab"), confirmClose, v -> confirmClose = v);
+        } else if(cat.equals("Editor")){
+            LinearLayout g1 = groupBox(content, "Font");
+            prefStepper(g1, L("Ukuran font","Font size"), String.valueOf((int)fontSize),
+                () -> fontSize = Math.max(9f, fontSize - 1f),
+                () -> fontSize = Math.min(32f, fontSize + 1f));
+            prefRadio(g1, L("Jenis font","Font family"),
+                new String[]{"Monospace","Sans-serif","Serif"}, fontFamily,
+                v -> fontFamily = v);
+            LinearLayout g2 = groupBox(content, L("Tampilan Editor","Editor View"));
+            prefCheck(g2, "Word wrap", wrap, v -> wrap = v);
+            prefCheck(g2, L("Tampilkan nomor baris","Show line numbers"),
+                showLineNumbers, v -> showLineNumbers = v);
+            prefCheck(g2, L("Highlight baris aktif","Highlight current line"),
+                highlightCurLineOn, v -> highlightCurLineOn = v);
+            prefCheck(g2, L("Tampilkan garis indentasi","Show indent guides"),
+                showIndentGuide, v -> showIndentGuide = v);
+            prefCheck(g2, L("Tampilkan spasi & tab","Show whitespace"),
+                showWhitespace, v -> showWhitespace = v);
+            LinearLayout g3 = groupBox(content, L("Indentasi","Indentation"));
+            prefRadio(g3, L("Lebar tab","Tab width"),
+                new String[]{"2","4","8"},
+                tabWidth == 2 ? 0 : tabWidth == 8 ? 2 : 1,
+                v -> tabWidth = v == 0 ? 2 : v == 2 ? 8 : 4);
+            prefCheck(g3, L("Tab = spasi","Tab as spaces"), tabAsSpaces,
+                v -> tabAsSpaces = v);
+            prefCheck(g3, L("Auto-indent setelah Enter","Auto-indent after Enter"),
+                autoIndent, v -> autoIndent = v);
+            prefCheck(g3, L("Auto-tutup kurung & kutip","Auto-close brackets & quotes"),
+                autoClose, v -> autoClose = v);
+        } else if(cat.equals("Tab")){
+            LinearLayout g1 = groupBox(content, L("Tampilan Tab","Tab Appearance"));
+            prefCheck(g1, L("Tampilkan tombol tutup (✕) di tab",
+                "Show close button on tabs"), tabCloseBtn, v -> tabCloseBtn = v);
+            prefCheck(g1, L("Tab mungil","Mini tabs"), tabMini, v -> tabMini = v);
+            prefCheck(g1, L("Ikon floppy status (merah=belum disimpan)",
+                "Floppy status icon (red=unsaved)"), tabFloppy, v -> tabFloppy = v);
+            LinearLayout g2 = groupBox(content, L("Konfirmasi","Confirmation"));
+            prefCheck(g2, L("Konfirmasi saat menutup semua tab",
+                "Confirm closing all tabs"), confirmCloseAll,
+                v -> confirmCloseAll = v);
+        } else if(cat.equals("Backup")){
+            LinearLayout g1 = groupBox(content, L("Autosave Sesi","Session Autosave"));
+            prefCheck(g1, L("Autosave isi ketikan (ala Notepad++)",
+                "Autosave typed content (Notepad++ style)"), autosaveSession,
+                v -> autosaveSession = v);
+            prefRadio(g1, L("Interval autosave setelah berhenti mengetik",
+                "Autosave delay after typing stops"),
+                new String[]{"0,5 " + L("detik","sec"), "1 " + L("detik","sec"),
+                    "2 " + L("detik","sec"), "5 " + L("detik","sec")},
+                autosaveIntervalMs <= 500 ? 0 : autosaveIntervalMs <= 1000 ? 1
+                    : autosaveIntervalMs <= 2000 ? 2 : 3,
+                v -> autosaveIntervalMs = v == 0 ? 500 : v == 1 ? 1000
+                    : v == 2 ? 2000 : 5000);
+            TextView note = mkLabel(L(
+                "Autosave hanya cadangan sesi di dalam aplikasi. File asli berubah "
+                + "setelah Simpan manual.",
+                "Autosave is an in-app session backup only. The real file changes "
+                + "after manual Save."), 12, t.dim, false);
+            note.setPadding(0,dp(6),0,dp(4)); g1.addView(note);
+            LinearLayout g2 = groupBox(content, L("Backup Saat Simpan","Backup on Save"));
+            prefCheck(g2, L("Buat salinan .bak sebelum menimpa file "
+                + "(folder internal aplikasi)",
+                "Create .bak copy before overwriting (app internal folder)"),
+                backupBak, v -> backupBak = v);
+        } else if(cat.equals("Bahasa")){
+            LinearLayout g1 = groupBox(content, L("Bahasa File","File Language"));
+            prefCheck(g1, L("Deteksi bahasa otomatis dari ekstensi",
+                "Auto-detect language from extension"), autoDetectLang,
+                v -> autoDetectLang = v);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0,dp(6),0,dp(6));
+            TextView lb = mkLabel(L("Bahasa default file baru","Default language for new files"),
+                14, t.fg, false);
+            row.addView(lb, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            row.addView(mkBtn(defaultLang + "  ▾", v ->
+                new AlertDialog.Builder(this)
+                    .setTitle(L("Bahasa Default","Default Language"))
+                    .setItems(LANGS, (di,w) -> {
+                        defaultLang = LANGS[w]; applySettings();
+                        showPreferences(prefsCat);
+                    }).show()));
+            g1.addView(row);
+            LinearLayout g2 = groupBox(content, "Encoding");
+            prefRadio(g2, L("Encoding saat menyimpan","Encoding when saving"),
+                new String[]{"UTF-8","UTF-16 (LE + BOM)"},
+                encoding.equals("UTF-16") ? 1 : 0,
+                v -> encoding = v == 1 ? "UTF-16" : "UTF-8");
+            TextView note = mkLabel(L(
+                "File UTF-16 dengan BOM terdeteksi otomatis saat dibuka.",
+                "UTF-16 files with BOM are auto-detected on open."), 12, t.dim, false);
+            note.setPadding(0,dp(6),0,dp(4)); g2.addView(note);
+        } else { // Tampilan
+            LinearLayout g1 = groupBox(content, L("Tema","Theme"));
+            prefRadio(g1, null, new String[]{"Dark Mode (Notepad++)","Light (Notepad++)","Monokai"},
+                themeIdx, v -> { themeIdx = v; saveSettings(); rebuildUiPreserving(); });
+            LinearLayout g2 = groupBox(content, L("Elemen Antarmuka","Interface Elements"));
+            prefCheck(g2, "Menu bar", showMenuBar, v -> showMenuBar = v);
+            prefCheck(g2, "Toolbar", showToolbar, v -> showToolbar = v);
+            prefCheck(g2, L("Baris tombol cepat (Tab, kurung, dll)",
+                "Quick-keys row (Tab, brackets, etc)"), showQuickKeys,
+                v -> showQuickKeys = v);
+            prefCheck(g2, "Status bar", showStatusBar, v -> showStatusBar = v);
+            LinearLayout g3 = groupBox(content, "Zoom");
+            prefStepper(g3, L("Ukuran font editor","Editor font size"),
+                String.valueOf((int)fontSize),
+                () -> fontSize = Math.max(9f, fontSize - 1f),
+                () -> fontSize = Math.min(32f, fontSize + 1f));
+        }
+    }
